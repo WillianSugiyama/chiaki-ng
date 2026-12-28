@@ -6,8 +6,20 @@
 #include <QByteArray>
 #include <QTimer>
 
+#include <algorithm>
+#include <cmath>
+
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 #include <SDL.h>
+#endif
+
+#ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
+// Touchpad stick emulation: hold the touchpad modifier button and move the
+// right stick to drag a finger across the touchpad. The right stick is not
+// sent to the console while the modifier is held.
+#define TOUCHPAD_STICK_UPDATE_INTERVAL_MS 8
+#define TOUCHPAD_STICK_DEADZONE 0.15
+#define TOUCHPAD_STICK_SPEED 1.8 // touchpad widths/heights per second at full deflection
 #endif
 
 /* PS5 trigger effect documentation:
@@ -366,7 +378,9 @@ void ControllerManager::ControllerClosed(Controller *controller)
 Controller::Controller(int device_id, ControllerManager *manager)
 : QObject(manager), ref(0), last_motion_timestamp(0), micbutton_push(false), is_dualsense(false),
   is_dualsense_edge(false), has_led(false), firmware_version(0), updating_mapping_button(false), is_handheld(false),
-  is_steam_virtual(false), is_steam_virtual_unmasked(false), enable_analog_stick_mapping(false)
+  is_steam_virtual(false), is_steam_virtual_unmasked(false), enable_analog_stick_mapping(false),
+  touchpad_stick_modifier_held(false), touchpad_stick_touch_id(-1), touchpad_stick_x(0.0), touchpad_stick_y(0.0),
+  right_axis_x_raw(0), right_axis_y_raw(0), touchpad_stick_timer(nullptr)
 {
 	this->id = device_id;
 	this->manager = manager;
@@ -409,6 +423,15 @@ Controller::Controller(int device_id, ControllerManager *manager)
 			break;
 		}
 	}
+	touchpad_stick_timer = new QTimer(this);
+	touchpad_stick_timer->setInterval(TOUCHPAD_STICK_UPDATE_INTERVAL_MS);
+	connect(touchpad_stick_timer, &QTimer::timeout, this, [this]() {
+		if(UpdateTouchpadStick())
+		{
+			emit StateChanged();
+			this->manager->moved = true;
+		}
+	});
 #endif
 }
 
@@ -499,6 +522,61 @@ void Controller::UpdateState(SDL_Event event)
 	manager->moved = true;
 }
 
+void Controller::StopTouchpadStickTouch()
+{
+	if(touchpad_stick_touch_id >= 0)
+	{
+		chiaki_controller_state_stop_touch(&state, (uint8_t)touchpad_stick_touch_id);
+		touchpad_stick_touch_id = -1;
+	}
+}
+
+bool Controller::UpdateTouchpadStick()
+{
+	if(!touchpad_stick_modifier_held)
+		return false;
+
+	qint64 elapsed_ms = touchpad_stick_elapsed.isValid() ? touchpad_stick_elapsed.restart() : 0;
+	if(elapsed_ms > 100)
+		elapsed_ms = 100;
+	if(elapsed_ms <= 0)
+		return false;
+
+	const double ax = std::clamp((double)right_axis_x_raw / 32767.0, -1.0, 1.0);
+	const double ay = std::clamp((double)right_axis_y_raw / 32767.0, -1.0, 1.0);
+	const double magnitude = std::sqrt(ax * ax + ay * ay);
+	if(magnitude < TOUCHPAD_STICK_DEADZONE)
+	{
+		if(touchpad_stick_touch_id >= 0)
+		{
+			StopTouchpadStickTouch();
+			return true;
+		}
+		return false;
+	}
+
+	// Keep the deflection direction, rescale the magnitude after the deadzone
+	// and cap it at full speed for diagonal input.
+	const double scale = std::min(1.0, (magnitude - TOUCHPAD_STICK_DEADZONE) / (1.0 - TOUCHPAD_STICK_DEADZONE)) / magnitude;
+	const double vx = ax * scale;
+	const double vy = ay * scale;
+
+	if(touchpad_stick_touch_id < 0)
+	{
+		uint16_t start_x = (uint16_t)std::lround(std::clamp(touchpad_stick_x, 0.0, (double)PS_TOUCHPAD_MAXX));
+		uint16_t start_y = (uint16_t)std::lround(std::clamp(touchpad_stick_y, 0.0, (double)PS_TOUCHPAD_MAXY));
+		int8_t id = chiaki_controller_state_start_touch(&state, start_x, start_y);
+		if(id < 0)
+			return false;
+		touchpad_stick_touch_id = id;
+	}
+
+	touchpad_stick_x = std::clamp(touchpad_stick_x + vx * (double)PS_TOUCHPAD_MAXX * TOUCHPAD_STICK_SPEED * (double)elapsed_ms / 1000.0, 0.0, (double)PS_TOUCHPAD_MAXX);
+	touchpad_stick_y = std::clamp(touchpad_stick_y + vy * (double)PS_TOUCHPAD_MAXY * TOUCHPAD_STICK_SPEED * (double)elapsed_ms / 1000.0, 0.0, (double)PS_TOUCHPAD_MAXY);
+	chiaki_controller_state_set_touch_pos(&state, (uint8_t)touchpad_stick_touch_id, (uint16_t)std::lround(touchpad_stick_x), (uint16_t)std::lround(touchpad_stick_y));
+	return true;
+}
+
 inline bool Controller::HandleButtonEvent(SDL_ControllerButtonEvent event) {
 	ChiakiControllerButton ps_btn;
 	switch(event.button)
@@ -552,7 +630,32 @@ inline bool Controller::HandleButtonEvent(SDL_ControllerButtonEvent event) {
 			micbutton_push = true;
 			break;
 		case SDL_CONTROLLER_BUTTON_PADDLE1:
-			return false;
+			// Touchpad stick modifier: hold and move the right stick to drag a
+			// finger over the touchpad instead of sending the right stick.
+			if(event.type == SDL_CONTROLLERBUTTONDOWN)
+			{
+				if(!touchpad_stick_modifier_held)
+				{
+					touchpad_stick_modifier_held = true;
+					state.right_x = 0;
+					state.right_y = 0;
+					touchpad_stick_x = PS_TOUCHPAD_MAXX / 2.0;
+					touchpad_stick_y = PS_TOUCHPAD_MAXY / 2.0;
+					touchpad_stick_elapsed.start();
+					if(touchpad_stick_timer)
+						touchpad_stick_timer->start();
+				}
+			}
+			else if(touchpad_stick_modifier_held)
+			{
+				touchpad_stick_modifier_held = false;
+				if(touchpad_stick_timer)
+					touchpad_stick_timer->stop();
+				StopTouchpadStickTouch();
+				state.right_x = right_axis_x_raw;
+				state.right_y = right_axis_y_raw;
+			}
+			return true;
 		case SDL_CONTROLLER_BUTTON_PADDLE2:
 			return false;
 		case SDL_CONTROLLER_BUTTON_PADDLE3:
@@ -602,9 +705,15 @@ inline bool Controller::HandleAxisEvent(SDL_ControllerAxisEvent event) {
 			state.left_y = event.value;
 			break;
 		case SDL_CONTROLLER_AXIS_RIGHTX:
+			right_axis_x_raw = event.value;
+			if(touchpad_stick_modifier_held)
+				return false;
 			state.right_x = event.value;
 			break;
 		case SDL_CONTROLLER_AXIS_RIGHTY:
+			right_axis_y_raw = event.value;
+			if(touchpad_stick_modifier_held)
+				return false;
 			state.right_y = event.value;
 			break;
 		default:

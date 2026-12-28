@@ -2004,6 +2004,7 @@ QVariantList QmlBackend::currentControllerMapping() const
 		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_X)  , controller_mapping_controller_mappings.contains("rightx") ? controller_mapping_controller_mappings.value("rightx") : QStringList()},
 		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_Y)  , controller_mapping_controller_mappings.contains("righty") ? controller_mapping_controller_mappings.value("righty") : QStringList()},
         {static_cast<int>(ControllerButtonExt::MISC1)   ,      controller_mapping_controller_mappings.contains("misc1") ? controller_mapping_controller_mappings.value("misc1") : QStringList()},
+        {static_cast<int>(ControllerButtonExt::TOUCHPAD_STICK_MODIFIER)   ,      controller_mapping_controller_mappings.contains("paddle1") ? controller_mapping_controller_mappings.value("paddle1") : QStringList()},
 	};
 
     for (auto it = result.cbegin(); it != result.cend(); ++it) {
@@ -2112,6 +2113,7 @@ void QmlBackend::updateButton(int chiaki_button, QString physical_button, int ne
 		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_X)  , "rightx"},
 		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_Y)  , "righty"},
         {static_cast<int>(ControllerButtonExt::MISC1)   , "misc1"},
+        {static_cast<int>(ControllerButtonExt::TOUCHPAD_STICK_MODIFIER)   , "paddle1"},
 	};
     QString button = button_map.value(chiaki_button);
     QString old_mapping = controller_mapping_physical_button_mappings.contains(physical_button) ? controller_mapping_physical_button_mappings.value(physical_button) : QString();

@@ -28,6 +28,7 @@ enum class ControllerButtonExt
 	ANALOG_STICK_RIGHT_X = (1 << 28),
 	ANALOG_STICK_RIGHT_Y = (1 << 29),
 	MISC1 = (1 << 30),
+	TOUCHPAD_STICK_MODIFIER = 0x60000000,
 };
 
 enum class RumbleHapticsIntensity

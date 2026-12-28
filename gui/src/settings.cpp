@@ -2393,6 +2393,7 @@ QString Settings::GetChiakiControllerButtonName(int button)
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_X) : return tr("Right Stick X");
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_Y) : return tr("Right Stick Y");
 		case static_cast<int>(ControllerButtonExt::MISC1) : return tr("MIC");
+		case static_cast<int>(ControllerButtonExt::TOUCHPAD_STICK_MODIFIER) : return tr("Touchpad Modifier");
 		default: return "Unknown";
 	}
 }

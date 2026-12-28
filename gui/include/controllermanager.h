@@ -10,6 +10,7 @@
 #include <QMap>
 #include <QString>
 #include <QTimer>
+#include <QElapsedTimer>
 
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 #include <SDL.h>
@@ -86,6 +87,8 @@ class Controller : public QObject
 		bool HandleSensorEvent(SDL_ControllerSensorEvent event);
 		bool HandleTouchpadEvent(SDL_ControllerTouchpadEvent event);
 #endif
+		void StopTouchpadStickTouch();
+		bool UpdateTouchpadStick();
 #endif
 
 		int ref;
@@ -103,6 +106,14 @@ class Controller : public QObject
 		bool has_led;
 		bool micbutton_push;
 		uint16_t firmware_version;
+		bool touchpad_stick_modifier_held;
+		int touchpad_stick_touch_id;
+		double touchpad_stick_x;
+		double touchpad_stick_y;
+		int16_t right_axis_x_raw;
+		int16_t right_axis_y_raw;
+		QElapsedTimer touchpad_stick_elapsed;
+		QTimer *touchpad_stick_timer;
 
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 		QMap<QPair<Sint64, Sint64>, uint8_t> touch_ids;
